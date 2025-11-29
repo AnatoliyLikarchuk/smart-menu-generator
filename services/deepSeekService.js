@@ -1,11 +1,23 @@
 // Сервис для работы с DeepSeek API для высококачественных переводов
 
 /**
+ * Создает AbortController с таймаутом
+ * Кроссплатформенная замена AbortSignal.timeout() для совместимости с Node.js < 17.3
+ * @param {number} ms - таймаут в миллисекундах
+ * @returns {{ controller: AbortController, timeoutId: NodeJS.Timeout }} контроллер и ID таймаута
+ */
+function createTimeoutController(ms) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), ms);
+  return { controller, timeoutId };
+}
+
+/**
  * Сервис для перевода с помощью DeepSeek API
  * Предоставляет специализированные методы для перевода кулинарных текстов
  */
 export class DeepSeekService {
-  
+
   static BASE_URL = 'https://api.deepseek.com/v1';
   static TIMEOUT = 30000; // 30 секунд
   
@@ -25,7 +37,8 @@ export class DeepSeekService {
     }
     
     const prompt = this.buildPrompt(text, context, options);
-    
+    const { controller, timeoutId } = createTimeoutController(this.TIMEOUT);
+
     try {
       const response = await fetch(`${this.BASE_URL}/chat/completions`, {
         method: 'POST',
@@ -49,7 +62,7 @@ export class DeepSeekService {
           max_tokens: 1000,
           top_p: 0.95
         }),
-        signal: AbortSignal.timeout(this.TIMEOUT)
+        signal: controller.signal
       });
       
       if (!response.ok) {
@@ -65,10 +78,12 @@ export class DeepSeekService {
       }
       
       throw new Error('Неожиданный формат ответа от DeepSeek API');
-      
+
     } catch (error) {
       console.error('[DeepSeekService] Ошибка перевода:', error.message);
       throw error;
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
   
@@ -144,50 +159,56 @@ ${ingredientList}
       if (!apiKey) {
         throw new Error('DeepSeek API ключ не найден');
       }
-      
-      const response = await fetch(`${this.BASE_URL}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`
-        },
-        body: JSON.stringify({
-          model: 'deepseek-chat',
-          messages: [
-            {
-              role: 'system',
-              content: 'Ты профессиональный переводчик кулинарных текстов. Переводи точно и естественно.'
-            },
-            {
-              role: 'user',
-              content: prompt
-            }
-          ],
-          temperature: 0.1,
-          max_tokens: 1000,
-          top_p: 0.95
-        }),
-        signal: AbortSignal.timeout(this.TIMEOUT)
-      });
-      
-      if (!response.ok) {
-        throw new Error(`DeepSeek API error: ${response.status}`);
+
+      const { controller, timeoutId } = createTimeoutController(this.TIMEOUT);
+
+      try {
+        const response = await fetch(`${this.BASE_URL}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${apiKey}`
+          },
+          body: JSON.stringify({
+            model: 'deepseek-chat',
+            messages: [
+              {
+                role: 'system',
+                content: 'Ты профессиональный переводчик кулинарных текстов. Переводи точно и естественно.'
+              },
+              {
+                role: 'user',
+                content: prompt
+              }
+            ],
+            temperature: 0.1,
+            max_tokens: 1000,
+            top_p: 0.95
+          }),
+          signal: controller.signal
+        });
+
+        if (!response.ok) {
+          throw new Error(`DeepSeek API error: ${response.status}`);
+        }
+
+        const data = await response.json();
+
+        if (data.choices && data.choices[0] && data.choices[0].message) {
+          const translatedText = data.choices[0].message.content.trim();
+
+          // Парсим ответ и извлекаем переведенные ингредиенты
+          const translatedIngredients = this.parseTranslatedIngredients(translatedText, ingredients.length);
+
+          console.log(`[DeepSeekService] Переведено ${ingredients.length} ингредиентов пакетом`);
+          return translatedIngredients;
+        }
+
+        throw new Error('Неожиданный формат ответа от DeepSeek API');
+      } finally {
+        clearTimeout(timeoutId);
       }
-      
-      const data = await response.json();
-      
-      if (data.choices && data.choices[0] && data.choices[0].message) {
-        const translatedText = data.choices[0].message.content.trim();
-        
-        // Парсим ответ и извлекаем переведенные ингредиенты
-        const translatedIngredients = this.parseTranslatedIngredients(translatedText, ingredients.length);
-        
-        console.log(`[DeepSeekService] Переведено ${ingredients.length} ингредиентов пакетом`);
-        return translatedIngredients;
-      }
-      
-      throw new Error('Неожиданный формат ответа от DeepSeek API');
-      
+
     } catch (error) {
       console.error('[DeepSeekService] Ошибка пакетного перевода ингредиентов:', error.message);
       // Fallback: переводим по одному
@@ -332,12 +353,14 @@ ${dish.strInstructions || 'не указаны'}
   "reasoning": "краткое_объяснение_расчета"
 }`;
 
-    try {
-      const apiKey = process.env.DEEPSEEK_API_KEY || process.env.NEXT_PUBLIC_DEEPSEEK_API_KEY;
-      if (!apiKey) {
-        throw new Error('DeepSeek API ключ не найден');
-      }
+    const apiKey = process.env.DEEPSEEK_API_KEY || process.env.NEXT_PUBLIC_DEEPSEEK_API_KEY;
+    if (!apiKey) {
+      throw new Error('DeepSeek API ключ не найден');
+    }
 
+    const { controller, timeoutId } = createTimeoutController(this.TIMEOUT);
+
+    try {
       const response = await fetch(`${this.BASE_URL}/chat/completions`, {
         method: 'POST',
         headers: {
@@ -360,7 +383,7 @@ ${dish.strInstructions || 'не указаны'}
           max_tokens: 1000,
           top_p: 0.95
         }),
-        signal: AbortSignal.timeout(this.TIMEOUT)
+        signal: controller.signal
       });
 
       if (!response.ok) {
@@ -371,16 +394,16 @@ ${dish.strInstructions || 'не указаны'}
 
       if (data.choices && data.choices[0] && data.choices[0].message) {
         const responseText = data.choices[0].message.content.trim();
-        
+
         try {
-          // Пытаемся извлечь JSON из ответа
-          const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+          // Пытаемся извлечь JSON из ответа (используем нежадный regex)
+          const jsonMatch = responseText.match(/\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/);
           if (!jsonMatch) {
             throw new Error('JSON не найден в ответе');
           }
-          
+
           const result = JSON.parse(jsonMatch[0]);
-          
+
           // Валидируем структуру ответа
           if (typeof result.calories !== 'number' || !result.category || !result.label) {
             throw new Error('Неверная структура ответа от ИИ');
@@ -414,6 +437,8 @@ ${dish.strInstructions || 'не указаны'}
     } catch (error) {
       console.error('[DeepSeekService] Ошибка расчета калорий:', error.message);
       throw error;
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 
@@ -422,12 +447,14 @@ ${dish.strInstructions || 'не указаны'}
    * @returns {Promise<boolean>} true если API доступен
    */
   static async checkApiAvailability() {
+    const apiKey = process.env.DEEPSEEK_API_KEY || process.env.NEXT_PUBLIC_DEEPSEEK_API_KEY;
+    if (!apiKey) {
+      return false;
+    }
+
+    const { controller, timeoutId } = createTimeoutController(5000);
+
     try {
-      const apiKey = process.env.DEEPSEEK_API_KEY || process.env.NEXT_PUBLIC_DEEPSEEK_API_KEY;
-      if (!apiKey) {
-        return false;
-      }
-      
       const response = await fetch(`${this.BASE_URL}/chat/completions`, {
         method: 'POST',
         headers: {
@@ -444,14 +471,16 @@ ${dish.strInstructions || 'не указаны'}
           ],
           max_tokens: 10
         }),
-        signal: AbortSignal.timeout(5000)
+        signal: controller.signal
       });
-      
+
       return response.ok;
-      
+
     } catch (error) {
       console.warn('[DeepSeekService] API недоступен:', error.message);
       return false;
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 }

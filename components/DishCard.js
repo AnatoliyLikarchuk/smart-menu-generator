@@ -32,10 +32,10 @@ import { getCuisineInfo } from '../data/cuisines.js';
  * @param {boolean} props.showDetails - показывать детали
  * @returns {JSX.Element} JSX элемент карточки блюда
  */
-export default function DishCard({ 
-  dish, 
-  analysis, 
-  score, 
+export default function DishCard({
+  dish,
+  analysis,
+  score,
   scoreCategory,
   onLike,
   onDislike,
@@ -49,16 +49,24 @@ export default function DishCard({
   const [imageError, setImageError] = useState(false);
   const [showIngredients, setShowIngredients] = useState(false);
   const [showInstructions, setShowInstructions] = useState(false);
-  const [isFavorite, setIsFavorite] = useState(StorageService.isFavorite(dish.idMeal));
+  const [isFavorite, setIsFavorite] = useState(false); // Инициализируем false для SSR
   const [translatedDish, setTranslatedDish] = useState(null);
   const [translating, setTranslating] = useState(false);
   const [showRussian, setShowRussian] = useState(useRussian);
 
+  // Проверяем избранное после монтирования (для SSR совместимости)
+  useEffect(() => {
+    setIsFavorite(StorageService.isFavorite(dish.idMeal));
+  }, [dish.idMeal]);
+
   // Эффект для перевода блюда
   useEffect(() => {
+    if (!dish || !showRussian) return;
+
+    const abortController = new AbortController();
+    let isCancelled = false;
+
     const translateDishData = async () => {
-      if (!dish || !showRussian) return;
-      
       setTranslating(true);
       try {
         // Попробуем использовать серверный API для лучшего качества переводов
@@ -74,8 +82,11 @@ export default function DishCard({
               translateIngredients: true,
               useAPI: true
             }
-          })
+          }),
+          signal: abortController.signal
         });
+
+        if (isCancelled) return;
 
         if (response.ok) {
           const result = await response.json();
@@ -88,20 +99,32 @@ export default function DishCard({
           throw new Error('Ошибка сервера переводов');
         }
       } catch (error) {
+        if (error.name === 'AbortError' || isCancelled) return;
+
         console.warn('[DishCard] Ошибка серверного перевода, используем клиентский:', error.message);
         // Fallback на клиентский TranslationService
         try {
           const translated = await TranslationService.translateDish(dish, true, true);
-          setTranslatedDish(translated);
+          if (!isCancelled) {
+            setTranslatedDish(translated);
+          }
         } catch (fallbackError) {
           console.warn('[DishCard] Ошибка клиентского перевода:', fallbackError.message);
         }
       } finally {
-        setTranslating(false);
+        if (!isCancelled) {
+          setTranslating(false);
+        }
       }
     };
 
     translateDishData();
+
+    // Cleanup: отменяем запрос при размонтировании или изменении зависимостей
+    return () => {
+      isCancelled = true;
+      abortController.abort();
+    };
   }, [dish, showRussian]);
 
   // Получение ингредиентов из объекта блюда
