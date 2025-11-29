@@ -194,37 +194,35 @@ export class DishService {
    * @returns {Promise<Array>} массив блюд из категории
    */
   static async fetchDishesFromCategory(category) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), API_CONFIG.REQUEST_TIMEOUT);
+
     try {
       const url = `${API_CONFIG.MEAL_DB_BASE_URL}/filter.php?c=${encodeURIComponent(category)}`;
-      
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), API_CONFIG.REQUEST_TIMEOUT);
-      
+
       const response = await fetch(url, {
         signal: controller.signal,
         headers: {
           'Accept': 'application/json',
         }
       });
-      
-      clearTimeout(timeoutId);
-      
+
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
-      
+
       const data = await response.json();
-      
+
       if (!data.meals) {
         console.warn(`[DishService] Нет блюд в категории: ${category}`);
         return [];
       }
-      
+
       // Получаем полную информацию для каждого блюда (включая инструкции)
-      const detailedDishes = await this.fetchDetailedDishes(data.meals.slice(0, 30)); // Увеличиваем до 30 блюд на категорию
-      
+      const detailedDishes = await this.fetchDetailedDishes(data.meals.slice(0, 25)); // 25 блюд на категорию согласно CLAUDE.md
+
       return detailedDishes;
-      
+
     } catch (error) {
       if (error.name === 'AbortError') {
         console.warn(`[DishService] Таймаут запроса категории: ${category}`);
@@ -232,6 +230,8 @@ export class DishService {
         console.error(`[DishService] Ошибка запроса категории ${category}:`, error);
       }
       return [];
+    } finally {
+      clearTimeout(timeoutId); // Гарантированная очистка таймаута
     }
   }
 
@@ -241,37 +241,35 @@ export class DishService {
    * @returns {Promise<Array>} массив блюд из данной кухни
    */
   static async fetchDishesFromCuisine(cuisine) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), API_CONFIG.REQUEST_TIMEOUT);
+
     try {
       const url = `${API_CONFIG.MEAL_DB_BASE_URL}/filter.php?a=${encodeURIComponent(cuisine)}`;
-      
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), API_CONFIG.REQUEST_TIMEOUT);
-      
+
       const response = await fetch(url, {
         signal: controller.signal,
         headers: {
           'Accept': 'application/json',
         }
       });
-      
-      clearTimeout(timeoutId);
-      
+
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
-      
+
       const data = await response.json();
-      
+
       if (!data.meals) {
         console.warn(`[DishService] Нет блюд в кухне: ${cuisine}`);
         return [];
       }
-      
+
       // Получаем полную информацию для каждого блюда (включая инструкции)
-      const detailedDishes = await this.fetchDetailedDishes(data.meals.slice(0, 30)); // Увеличиваем до 30 блюд на кухню
-      
+      const detailedDishes = await this.fetchDetailedDishes(data.meals.slice(0, 25)); // 25 блюд на кухню согласно CLAUDE.md
+
       return detailedDishes;
-      
+
     } catch (error) {
       if (error.name === 'AbortError') {
         console.warn(`[DishService] Таймаут запроса кухни: ${cuisine}`);
@@ -279,6 +277,8 @@ export class DishService {
         console.error(`[DishService] Ошибка запроса кухни ${cuisine}:`, error);
       }
       return [];
+    } finally {
+      clearTimeout(timeoutId); // Гарантированная очистка таймаута
     }
   }
   
@@ -321,29 +321,29 @@ export class DishService {
    * @returns {Promise<object>} объект блюда с полной информацией
    */
   static async fetchDishDetails(dishId) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), API_CONFIG.REQUEST_TIMEOUT);
+
     try {
       const url = `${API_CONFIG.MEAL_DB_BASE_URL}/lookup.php?i=${dishId}`;
-      
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), API_CONFIG.REQUEST_TIMEOUT);
-      
+
       const response = await fetch(url, {
         signal: controller.signal
       });
-      
-      clearTimeout(timeoutId);
-      
+
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
-      
+
       const data = await response.json();
-      
+
       return data.meals ? data.meals[0] : null;
-      
+
     } catch (error) {
       console.error(`[DishService] Ошибка получения деталей блюда ${dishId}:`, error);
       return null;
+    } finally {
+      clearTimeout(timeoutId); // Гарантированная очистка таймаута
     }
   }
   
